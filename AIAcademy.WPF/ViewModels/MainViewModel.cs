@@ -14,13 +14,26 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using AIAcademy.Core.Persistence;
+using AIAcademy.WPF.Services;
 
 namespace AIAcademy.WPF.ViewModels
 {
     public class MainViewModel : INotifyPropertyChanged
     {
+        // ===== Dependencies injected through the constructor =====
+        private readonly IWorldStorage _storage;
+        private readonly IFileDialogService _dialogs;
+
+        // Name of the storage implementation selected in DI (shown in the log)
+        public string StorageName => _storage.GetType().Name;
         // ===== Storage units (one per type) =====
-        public IReadOnlyList<IRepositoryEntry> Repositories { get; }
+        private IReadOnlyList<IRepositoryEntry> _repositories = Array.Empty<IRepositoryEntry>();
+        public IReadOnlyList<IRepositoryEntry> Repositories
+        {
+            get => _repositories;
+            private set => SetProperty(ref _repositories, value);   // notifies the ComboBox
+        }
 
         // ===== List that is visible in ListBox =====
         public ObservableCollection<RobotTeacher> Robots { get; } = new();
@@ -52,7 +65,12 @@ namespace AIAcademy.WPF.ViewModels
             get => _newRobotName;
             set => SetProperty(ref _newRobotName, value);
         }
-
+        private string _newGroupName = "";
+        public string NewGroupName
+        {
+            get => _newGroupName;
+            set => SetProperty(ref _newGroupName, value);
+        }
         private string _searchText = "";
         public string SearchText
         {
@@ -120,116 +138,189 @@ namespace AIAcademy.WPF.ViewModels
         public RelayCommand StartSequentialCommand { get; }
         public RelayCommand StartParallelCommand { get; }
         public RelayCommand CancelCommand { get; }
+        // ===== Vol.4 commands =====
+        public RelayCommand SaveCommand { get; }
+        public RelayCommand LoadCommand { get; }
+        public RelayCommand ChangeGroupCommand { get; }
 
-        public MainViewModel()
+        public MainViewModel(IWorldStorage storage, IFileDialogService dialogs)
         {
-            Repositories = new List<IRepositoryEntry>
+            _storage = storage ?? throw new ArgumentNullException(nameof(storage));
+            _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
             {
-                new RepositoryEntry<MathTeacherBot>("Math", n => new MathTeacherBot(n)),
-                new RepositoryEntry<LanguageTeacherBot>("Language", n => new LanguageTeacherBot(n)),
-                new RepositoryEntry<ScienceTeacherBot>("Science", n => new ScienceTeacherBot(n)),
-                new RepositoryEntry<HistoryTeacherBot>("History", n => new HistoryTeacherBot(n)),
-                new RepositoryEntry<ArtTeacherBot>("Art", n => new ArtTeacherBot(n)),
-                new RepositoryEntry<MusicTeacherBot>("Music", n => new MusicTeacherBot(n)),
-                new RepositoryEntry<SportTeacherBot>("Sport", n => new SportTeacherBot(n)),
-            };
+                ReplaceWorld(WorldFactory.CreateEmpty());
 
-            // The repository log (greetings, farewells, reactions) ends up in our log.
-            foreach (var repo in Repositories)
-                repo.Logged += AppendLog;
+                // Starting robots from Vol.1
+                Repositories[0].Create("Albert");
+                Repositories[1].Create("Luna");
+                Repositories[2].Create("Nova");
+                Repositories[3].Create("Marcus");
+                Repositories[4].Create("Picasso");
+                Repositories[5].Create("Mozart");
+                Repositories[6].Create("Bolt");
 
-            // Starting robots from Vol.1
-            Repositories[0].Create("Albert");
-            Repositories[1].Create("Luna");
-            Repositories[2].Create("Nova");
-            Repositories[3].Create("Marcus");
-            Repositories[4].Create("Picasso");
-            Repositories[5].Create("Mozart");
-            Repositories[6].Create("Bolt");
+                RefreshRobotSelections();
 
-            RefreshRobotSelections();
+                AddCommand = new RelayCommand(
+                    _ =>
+                    {
+                        string name = NewRobotName.Trim();
+                        SelectedRepository!.Create(name);
+                        AppendLog($"Robot {name} added to {SelectedRepository.Name}.");
+                        NewRobotName = "";
+                        RefreshRobots();
+                        RefreshRobotSelections();
+                    },
+                    _ => SelectedRepository != null
+                         && !string.IsNullOrWhiteSpace(NewRobotName)
+                         && !NewRobotName.Trim().All(char.IsDigit));
 
-            AddCommand = new RelayCommand(
-                _ =>
+                RemoveCommand = new RelayCommand(
+                    _ =>
+                    {
+                        var robot = SelectedRobot!;
+                        SelectedRepository!.Remove(robot);
+                        AppendLog($"{robot.Name} removed from AI Academy.");
+                        RefreshRobots();
+                        RefreshRobotSelections();
+                    },
+                    _ => SelectedRepository != null && SelectedRobot != null);
+
+                CrazyActionCommand = new RelayCommand(
+                    _ =>
+                    {
+                        _buffer = new List<string>();
+                        string action = SelectedRobot!.CrazyAction();   // neighbors' reactions go to the buffer
+                        var reactions = _buffer;
+                        _buffer = null;
+
+                        AppendLog(action);                              // the action itself first
+                        foreach (var line in reactions)                 // then the reactions
+                            AppendLog(line);
+                    },
+                    _ => SelectedRobot != null);
+
+                TeachCommand = new RelayCommand(
+                    _ => AppendLog(SelectedRobot!.Teach()),
+                    _ => SelectedRobot != null);
+
+                QuizCommand = new RelayCommand(
+                    _ => AppendLog(((IQuizCreator)SelectedRobot!).CreateQuiz()),
+                    _ => SelectedRobot is IQuizCreator);
+
+                RechargeCommand = new RelayCommand(
+                    _ => AppendLog(((IRechargeable)SelectedRobot!).Recharge()),
+                    _ => SelectedRobot is IRechargeable);
+
+                SortByNameCommand = new RelayCommand(_ =>
                 {
-                    string name = NewRobotName.Trim();
-                    SelectedRepository!.Create(name);
-                    AppendLog($"Robot {name} added to {SelectedRepository.Name}.");
-                    NewRobotName = "";
-                    RefreshRobots();
-                    RefreshRobotSelections();
-                },
-                _ => SelectedRepository != null
-                     && !string.IsNullOrWhiteSpace(NewRobotName)
-                     && !NewRobotName.Trim().All(char.IsDigit));
+                    var keep = SelectedRobot;
 
-            RemoveCommand = new RelayCommand(
-                _ =>
-                {
-                    var robot = SelectedRobot!;
-                    SelectedRepository!.Remove(robot);
-                    AppendLog($"{robot.Name} removed from AI Academy.");
-                    RefreshRobots();
-                    RefreshRobotSelections();
-                },
-                _ => SelectedRepository != null && SelectedRobot != null);
+                    // LINQ: sort by name (OrderBy), once per button press
+                    var sorted = Robots.OrderBy(r => r.Name).ToList();
 
-            CrazyActionCommand = new RelayCommand(
-                _ =>
-                {
-                    _buffer = new List<string>();
-                    string action = SelectedRobot!.CrazyAction();   // neighbors' reactions go to the buffer
-                    var reactions = _buffer;
-                    _buffer = null;
+                    Robots.Clear();
+                    foreach (var robot in sorted)
+                        Robots.Add(robot);
 
-                    AppendLog(action);                              // the action itself first
-                    foreach (var line in reactions)                 // then the reactions
-                        AppendLog(line);
-                },
-                _ => SelectedRobot != null);
+                    SelectedRobot = keep;
+                });
 
-            TeachCommand = new RelayCommand(
-                _ => AppendLog(SelectedRobot!.Teach()),
-                _ => SelectedRobot != null);
+                // ===== Vol.3 =====
+                CancelCommand = new RelayCommand(
+                    _ => _cts?.Cancel(),
+                    _ => IsWorking);
 
-            QuizCommand = new RelayCommand(
-                _ => AppendLog(((IQuizCreator)SelectedRobot!).CreateQuiz()),
-                _ => SelectedRobot is IQuizCreator);
+                StartSequentialCommand = new RelayCommand(
+                    async _ => await RunAsync(parallel: false),
+                    _ => !IsWorking);
 
-            RechargeCommand = new RelayCommand(
-                _ => AppendLog(((IRechargeable)SelectedRobot!).Recharge()),
-                _ => SelectedRobot is IRechargeable);
+                StartParallelCommand = new RelayCommand(
+                    async _ => await RunAsync(parallel: true),
+                    _ => !IsWorking);
+                StartParallelCommand = new RelayCommand(
+    async _ => await RunAsync(parallel: true),
+    _ => !IsWorking);
 
-            SortByNameCommand = new RelayCommand(_ =>
+                // ===== Vol.4 =====
+                SaveCommand = new RelayCommand(
+                    async _ => await SaveWorldAsync(),
+                    _ => !IsWorking);
+
+                LoadCommand = new RelayCommand(
+                    async _ => await LoadWorldAsync(),
+                    _ => !IsWorking);
+                ChangeGroupCommand = new RelayCommand(
+    _ =>
+    {
+        var robot = SelectedRobot!;
+        string oldGroup = robot.Group;
+        robot.Group = NewGroupName;
+        AppendLog($"{robot.Name} moved from group {oldGroup} to {robot.Group}.");
+        NewGroupName = "";
+    },
+    _ => SelectedRobot != null && !string.IsNullOrWhiteSpace(NewGroupName));
+                RefreshRobots();
+                AppendLog($"Storage implementation (from DI): {StorageName}");
+            }
+        }   // <- end of the constructor
+
+        private async Task SaveWorldAsync()
+        {
+            string? path = _dialogs.ShowSaveDialog();
+            if (path == null) return;   // cancelled by the user
+
+            IsWorking = true;
+            try
             {
-                var keep = SelectedRobot;
-
-                // LINQ: sort by name (OrderBy), once per button press
-                var sorted = Robots.OrderBy(r => r.Name).ToList();
-
-                Robots.Clear();
-                foreach (var robot in sorted)
-                    Robots.Add(robot);
-
-                SelectedRobot = keep;
-            });
-
-            // ===== Vol.3 =====
-            CancelCommand = new RelayCommand(
-                _ => _cts?.Cancel(),
-                _ => IsWorking);
-
-            StartSequentialCommand = new RelayCommand(
-                async _ => await RunAsync(parallel: false),
-                _ => !IsWorking);
-
-            StartParallelCommand = new RelayCommand(
-                async _ => await RunAsync(parallel: true),
-                _ => !IsWorking);
-
-            SelectedRepository = Repositories[0];
+                var dto = WorldMapper.ToDto(Repositories);
+                await _storage.SaveAsync(dto, path);
+                AppendLog($"SAVED {dto.Robots.Count} robots to {path} ({StorageName}).");
+            }
+            catch (Exception ex)
+            {
+                ReportError("Save failed", ex);
+            }
+            finally
+            {
+                IsWorking = false;
+            }
         }
 
+        private async Task LoadWorldAsync()
+        {
+            string? path = _dialogs.ShowOpenDialog();
+            if (path == null) return;   // cancelled by the user
+
+            IsWorking = true;
+            try
+            {
+                // 1) read the file  2) validate and build a new world  3) replace the current world
+                var dto = await _storage.LoadAsync(path);
+                var newWorld = WorldMapper.FromDto(dto);
+                ReplaceWorld(newWorld);
+
+                int count = newWorld.Sum(r => r.Robots.Count());
+                AppendLog($"LOADED {count} robots from {path} ({StorageName}).");
+            }
+            catch (Exception ex)
+            {
+                // the current world has not been modified
+                ReportError("Load failed, the current world was kept", ex);
+            }
+            finally
+            {
+                IsWorking = false;
+            }
+        }
+
+        private void ReportError(string title, Exception ex)
+        {
+            AppendLog($"ERROR: {title}: {ex.Message}");
+            _dialogs.ShowError(title, ex.Message);
+        }
+
+            
         // ===================== Vol.3: heavy work =====================
 
         // Snapshots are taken on the UI thread at the moment the button is pressed.
@@ -364,6 +455,36 @@ namespace AIAcademy.WPF.ViewModels
             }
         }
 
+        // ===================== Vol.4: world replacement =====================
+
+        // Replaces the whole world and notifies the UI.
+        // Called at startup and after a successful load.
+        private void ReplaceWorld(IReadOnlyList<IRepositoryEntry> newRepositories)
+        {
+            // move the log subscription from the old repositories to the new ones
+            foreach (var repo in Repositories)
+                repo.Logged -= AppendLog;
+            foreach (var repo in newRepositories)
+                repo.Logged += AppendLog;
+
+            string? selectedName = SelectedRepository?.Name;
+
+            Repositories = newRepositories;
+
+            // results of previous runs belong to the old world
+            _seqRun = null;
+            _parRun = null;
+
+            RobotSelections.Clear();
+            RefreshRobotSelections();
+
+            // keep the same repository selected; reset first so the list is always refreshed
+            _selectedRepository = null;
+            SelectedRepository = newRepositories.FirstOrDefault(r => r.Name == selectedName)
+                                 ?? newRepositories.FirstOrDefault();
+            RefreshRobots();
+        }
+
         // ===================== Robots list =====================
 
         // Selected repository's robots + LINQ: Where
@@ -393,15 +514,21 @@ namespace AIAcademy.WPF.ViewModels
             RefreshSummary();
         }
 
-        // LINQ: How many robots of each type (GroupBy), from all repositories
+        // LINQ: number of robots per type and per group (GroupBy), from all repositories
         private void RefreshSummary()
         {
-            var lines = Repositories
-                .SelectMany(r => r.Robots)
+            var all = Repositories.SelectMany(r => r.Robots).ToList();
+
+            var byType = all
                 .GroupBy(robot => robot.TypeName)
                 .Select(g => $"{g.Key}: {g.Count()} ({string.Join(", ", g.Select(r => r.Name))})");
 
-            SummaryText = string.Join(Environment.NewLine, lines);
+            var byGroup = all
+                .GroupBy(robot => robot.Group)
+                .OrderBy(g => g.Key)
+                .Select(g => $"Group {g.Key}: {string.Join(", ", g.Select(r => r.Name))}");
+
+            SummaryText = string.Join(Environment.NewLine, byType.Concat(new[] { "" }).Concat(byGroup));
         }
 
         private void AppendLog(string message)

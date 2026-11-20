@@ -62,7 +62,13 @@ namespace AIAcademy.Core.Base
             return $"{Name} says goodbye to {robot.Name}.";
         }
 
-
+        // Репозиторий вызывает этот метод: он считает реакцию,
+        // а потом спрашивает конкретного робота, как тот реагирует.
+        public string HandleCrazyAction(RobotTeacher actor)
+        {
+            ReactionCount++;
+            return ReactToCrazyAction(actor);
+        }
         public virtual string ReactToCrazyAction(RobotTeacher robot)
         {
 
@@ -86,6 +92,33 @@ namespace AIAcademy.Core.Base
             if (Equals(field, value)) return;
             field = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        }
+    
+    // Стабильный ID: создаётся один раз и сохраняется в файл/БД
+public Guid Id { get; private set; } = Guid.NewGuid();
+
+        // Группа (класс/смена), которую можно менять
+        private string _group = "Default";
+        public string Group
+        {
+            get => _group;
+            set => SetProperty(ref _group, string.IsNullOrWhiteSpace(value) ? "Default" : value.Trim());
+        }
+
+        // Вызывается только при загрузке: возвращает сохранённое состояние
+        public void RestoreState(Guid id, int batteryLevel, int reactionCount, string group)
+        {
+            if (id == Guid.Empty)
+                throw new ArgumentException("Id cannot be empty.");
+            if (batteryLevel is < 0 or > 100)
+                throw new ArgumentOutOfRangeException(nameof(batteryLevel));
+            if (reactionCount < 0)
+                throw new ArgumentOutOfRangeException(nameof(reactionCount));
+
+            Id = id;
+            BatteryLevel = batteryLevel;
+            ReactionCount = reactionCount;
+            Group = group;
         }
     }
 }

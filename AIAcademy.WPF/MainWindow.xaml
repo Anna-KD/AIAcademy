@@ -134,9 +134,10 @@
         </Border>
 
         <!-- ===================== RIGHT SIDE ===================== -->
-        <Grid Grid.Column="1">
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+            <Grid>
 
-            <Grid.RowDefinitions>
+                <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <!-- robot info -->
                 <RowDefinition Height="Auto"/>
@@ -145,26 +146,47 @@
                 <!-- search + summary -->
                 <RowDefinition Height="Auto"/>
                 <!-- Vol.3 -->
-                <RowDefinition Height="*"/>
-                <!-- log -->
+                    <RowDefinition Height="Auto"/>
+                    <!-- log -->
             </Grid.RowDefinitions>
 
             <!-- ===== Robot information ===== -->
-            <Border Grid.Row="0" Style="{StaticResource Card}" MinHeight="120">
+            <!-- ===== Header + selected robot ===== -->
+            <Border Grid.Row="0" Style="{StaticResource Card}">
                 <StackPanel>
 
-                    <TextBlock Text="🤖 AI Academy"
-                               FontSize="26"
-                               FontWeight="Bold"
-                               Foreground="#1E3A5F"
-                               Margin="0,0,0,4"/>
+                    <!-- Title on the left, Save/Load on the right -->
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0"
+                                   Text="🤖 AI Academy"
+                                   FontSize="26"
+                                   FontWeight="Bold"
+                                   Foreground="#1E3A5F"
+                                   VerticalAlignment="Center"/>
+
+                        <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="💾 Save..." Command="{Binding SaveCommand}"
+                                        Width="110" Margin="0,0,8,0"/>
+                                <Button Content="📂 Load..." Command="{Binding LoadCommand}"
+                                        Width="110" Background="#5B6B7F"/>
+                            </StackPanel>
+                            <TextBlock Text="{Binding StorageName, StringFormat='Storage: {0}'}"
+                                       FontSize="11" Foreground="#8A97A8"
+                                       HorizontalAlignment="Right"/>
+                        </StackPanel>
+                    </Grid>
 
                     <!-- Hint: shown only when no robot is selected -->
                     <TextBlock Text="← Select a robot from the list"
                                FontStyle="Italic"
                                Foreground="#8A97A8"
-                               FontSize="14"
-                               Visibility="Collapsed">
+                               FontSize="14">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Setter Property="Visibility" Value="Collapsed"/>
@@ -190,13 +212,15 @@
                         </StackPanel.Style>
 
                         <WrapPanel Margin="0,0,0,6">
-                            <TextBlock Text="{Binding SelectedRobot.Name, StringFormat=Name: {0}}"
+                            <TextBlock Text="{Binding SelectedRobot.Name, StringFormat='Name: {0}'}"
                                        FontSize="16" FontWeight="Bold" Margin="0,0,30,0"/>
-                            <TextBlock Text="{Binding SelectedRobot.TypeName, StringFormat=Type: {0}}"
-                                       FontSize="16" FontWeight="Bold"/>
+                            <TextBlock Text="{Binding SelectedRobot.TypeName, StringFormat='Type: {0}'}"
+                                       FontSize="16" FontWeight="Bold" Margin="0,0,30,0"/>
+                            <TextBlock Text="{Binding SelectedRobot.Group, StringFormat='Group: {0}', Mode=OneWay}"
+                                       FontSize="16" FontWeight="Bold" Foreground="#4F8EF7"/>
                         </WrapPanel>
 
-                        <TextBlock Text="{Binding SelectedRobot.BatteryLevel, StringFormat=Battery: {0}%, Mode=OneWay}"
+                        <TextBlock Text="{Binding SelectedRobot.BatteryLevel, StringFormat='Battery: {0}%', Mode=OneWay}"
                                    FontSize="14" Foreground="#5B6B7F" Margin="0,0,0,4"/>
 
                         <ProgressBar Height="14"
@@ -205,6 +229,23 @@
                                      Background="#E8EDF3"
                                      BorderThickness="0"
                                      Value="{Binding SelectedRobot.BatteryLevel, Mode=OneWay}"/>
+
+                        <!-- Saved state: useful to show that ID and fields are restored after loading -->
+                        <WrapPanel Margin="0,6,0,0">
+                            <TextBlock Text="{Binding SelectedRobot.ReactionCount, StringFormat='Reactions: {0}', Mode=OneWay}"
+                                       Foreground="#5B6B7F" Margin="0,0,30,0"/>
+                            <TextBlock Text="{Binding SelectedRobot.Id, StringFormat='ID: {0}', Mode=OneWay}"
+                                       Foreground="#8A97A8" FontFamily="Consolas"/>
+                        </WrapPanel>
+
+                        <!-- Change group of the selected robot -->
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <TextBlock Text="New group:" Style="{StaticResource FieldLabel}"
+                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBox Text="{Binding NewGroupName, UpdateSourceTrigger=PropertyChanged}"
+                                     Width="160" Height="32" MaxLength="50" Margin="0,0,8,0"/>
+                            <Button Content="Change group" Command="{Binding ChangeGroupCommand}" Width="130"/>
+                        </StackPanel>
                     </StackPanel>
 
                 </StackPanel>
@@ -349,7 +390,7 @@
             <Border Grid.Row="4"
                     Style="{StaticResource Card}"
                     Margin="0"
-                    MinHeight="250">
+                    MinHeight="280">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -374,6 +415,7 @@
                 </Grid>
             </Border>
 
-        </Grid>
+            </Grid>
+        </ScrollViewer>
     </Grid>
 </Window>

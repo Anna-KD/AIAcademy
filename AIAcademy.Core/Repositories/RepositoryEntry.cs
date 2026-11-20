@@ -11,6 +11,8 @@ namespace AIAcademy.Core.Repositories
         event Action<string>? Logged;
         void Create(string robotName);
         void Remove(RobotTeacher robot);
+        RobotTeacher NewRobot(string robotName);   // только создать, НЕ добавлять
+        void Add(RobotTeacher robot);               // добавить уже готового робота
     }
 
     public class RepositoryEntry<T> : IRepositoryEntry where T : RobotTeacher
@@ -34,7 +36,14 @@ namespace AIAcademy.Core.Repositories
         }
 
         public void Create(string robotName) => _repo.Add(_factory(robotName));
+        public RobotTeacher NewRobot(string robotName) => _factory(robotName);
 
+        public void Add(RobotTeacher robot)
+        {
+            if (robot is not T typed)
+                throw new ArgumentException($"{robot.Name} is not a {typeof(T).Name}.");
+            _repo.Add(typed);   // Repository<T>.Add сам подпишет робота на CrazyAction
+        }
         public void Remove(RobotTeacher robot)
         {
             if (robot is T typed) _repo.Remove(typed);

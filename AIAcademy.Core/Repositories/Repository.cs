@@ -47,7 +47,7 @@ namespace AIAcademy.Core.Repositories
             if (sender is not T actor) return;
 
             foreach (var other in _items.Where(x => !ReferenceEquals(x, actor)).ToList())
-                Logged?.Invoke(other.ReactToCrazyAction(actor));
+                Logged?.Invoke(other.HandleCrazyAction(actor));
         }
 
         public IEnumerable<T> GetAll() => _items.ToList();
