@@ -171,7 +171,9 @@
 
                         <StackPanel Grid.Column="1" HorizontalAlignment="Right">
                             <StackPanel Orientation="Horizontal">
-                                <Button Content="💾 Save..." Command="{Binding SaveCommand}"
+                                    <Button Content="✨ New" Command="{Binding NewWorldCommand}"
+        Width="90" Margin="0,0,8,0" Background="#2ECC71"/>
+                                    <Button Content="💾 Save..." Command="{Binding SaveCommand}"
                                         Width="110" Margin="0,0,8,0"/>
                                 <Button Content="📂 Load..." Command="{Binding LoadCommand}"
                                         Width="110" Background="#5B6B7F"/>

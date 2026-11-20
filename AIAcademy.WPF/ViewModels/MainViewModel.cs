@@ -142,6 +142,7 @@ namespace AIAcademy.WPF.ViewModels
         public RelayCommand SaveCommand { get; }
         public RelayCommand LoadCommand { get; }
         public RelayCommand ChangeGroupCommand { get; }
+        public RelayCommand NewWorldCommand { get; }
 
         public MainViewModel(IWorldStorage storage, IFileDialogService dialogs)
         {
@@ -151,15 +152,7 @@ namespace AIAcademy.WPF.ViewModels
                 ReplaceWorld(WorldFactory.CreateEmpty());
 
                 // Starting robots from Vol.1
-                Repositories[0].Create("Albert");
-                Repositories[1].Create("Luna");
-                Repositories[2].Create("Nova");
-                Repositories[3].Create("Marcus");
-                Repositories[4].Create("Picasso");
-                Repositories[5].Create("Mozart");
-                Repositories[6].Create("Bolt");
-
-                RefreshRobotSelections();
+                ResetWorld();
 
                 AddCommand = new RelayCommand(
                     _ =>
@@ -260,14 +253,32 @@ namespace AIAcademy.WPF.ViewModels
         NewGroupName = "";
     },
     _ => SelectedRobot != null && !string.IsNullOrWhiteSpace(NewGroupName));
+
+                NewWorldCommand = new RelayCommand(
+    _ =>
+    {
+        ResetWorld();
+        AppendLog("New world created with the starting robots (not saved yet).");
+    },
+    _ => !IsWorking);
+
                 RefreshRobots();
                 AppendLog($"Storage implementation (from DI): {StorageName}");
             }
         }   // <- end of the constructor
+            // File storage needs a file selected by the user; the database does not.
+        private bool UsesFiles => _storage is FileWorldStorage;
 
+        private string? AskPath(bool forSave)
+        {
+            if (!UsesFiles)
+                return "LocalDB";   // only used in log messages
+
+            return forSave ? _dialogs.ShowSaveDialog() : _dialogs.ShowOpenDialog();
+        }
         private async Task SaveWorldAsync()
         {
-            string? path = _dialogs.ShowSaveDialog();
+            string? path = AskPath(forSave: true);
             if (path == null) return;   // cancelled by the user
 
             IsWorking = true;
@@ -289,7 +300,7 @@ namespace AIAcademy.WPF.ViewModels
 
         private async Task LoadWorldAsync()
         {
-            string? path = _dialogs.ShowOpenDialog();
+            string? path = AskPath(forSave: false);
             if (path == null) return;   // cancelled by the user
 
             IsWorking = true;
@@ -484,7 +495,23 @@ namespace AIAcademy.WPF.ViewModels
                                  ?? newRepositories.FirstOrDefault();
             RefreshRobots();
         }
+        // Creates the starting world from Vol.1 and makes it the current world.
+        private void ResetWorld()
+        {
+            var world = WorldFactory.CreateEmpty();
+            ReplaceWorld(world);   // connect the log first, so greetings are shown
 
+            world[0].Create("Albert");
+            world[1].Create("Luna");
+            world[2].Create("Nova");
+            world[3].Create("Marcus");
+            world[4].Create("Picasso");
+            world[5].Create("Mozart");
+            world[6].Create("Bolt");
+
+            RefreshRobots();
+            RefreshRobotSelections();
+        }
         // ===================== Robots list =====================
 
         // Selected repository's robots + LINQ: Where
