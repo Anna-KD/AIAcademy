@@ -1,11 +1,12 @@
-# AI Academy (Crazy Universe Vol.4)
+# AI Academy (Crazy Universe Vol.5)
  
 ## Description
  
 AI Academy is a humorous WPF application where robot teachers perform different actions and consume battery power.
 Vol.2 extended Vol.1 with generic repositories, events, LINQ and the MVVM pattern.
 Vol.3 added CPU-heavy calculations that run in the background (sequential and parallel), with cancellation and error handling.
-Vol.4 adds saving and loading of the world state: JSON and XML files, a LocalDB database (ADO.NET) and dependency injection.
+Vol.4 added saving and loading of the world state: JSON and XML files, a LocalDB database (ADO.NET) and dependency injection.
+Vol.5 adds a storage based on EF Core with migrations, and a small refactoring by SOLID and DDD principles.
  
 The project demonstrates:
  
@@ -16,6 +17,7 @@ The project demonstrates:
 - MVVM (Model, ViewModel, View with bindings and commands)
 - async/await, `Task.Run`, `Task.WhenAll`, `CancellationToken`, `Stopwatch` (Vol.3)
 - Saving to JSON and XML, dependency injection, LocalDB with ADO.NET (Vol.4)
+- EF Core with TPH inheritance mapping and migrations, SOLID and DDD (Vol.5)
 ## World
  
 All robot teachers inherit from the abstract class `RobotTeacher`.
@@ -57,6 +59,87 @@ Robots cannot perform actions when the battery level is insufficient.
 Every reaction to a neighbour's Crazy Action also increases the robot's reaction counter (`ReactionCount`) by 1.
 Heavy calculations (Vol.3) do not change the battery level.
  
+## Vol.5: EF Core and architecture
+ 
+### EF Core storage
+ 
+`EfWorldStorage` is a third implementation of the same `IWorldStorage` contract.
+The ViewModel did not change: only the line in `App.xaml.cs` selects EF Core or ADO.NET.
+ 
+| Class | Purpose |
+|---|---|
+| `AcademyDbContext` | EF Core context with the `Robots` table |
+| `RobotTeacherConfiguration` | Table settings: key, lengths, checks, inheritance mapping |
+| `EfWorldStorage` | Saves and loads the world with EF Core |
+| `AcademyDbContextFactory` | Used only by the EF tools to create migrations |
+| `Migrations/InitialCreate` | Creates the database and the `Robots` table |
+ 
+EF Core saves the robot classes themselves (`MathTeacherBot`, `ArtTeacherBot`, ...).
+Saving deletes the old world and adds the new one inside one transaction, so the robots and their groups are saved as one complete operation.
+ 
+### Inheritance mapping: TPH
+ 
+TPH (Table Per Hierarchy) is used: all seven robot classes are stored in **one** table `Robots`.
+The column `Type` (discriminator) tells EF Core which class to create when loading:
+ 
+| Id | Type | Name | BatteryLevel | ReactionCount | Group |
+|---|---|---|---|---|---|
+| 749f... | Math | Albert | 80 | 0 | Morning |
+| 6e37... | Art | Picasso | 100 | 1 | Default |
+ 
+Why TPH: the robot subclasses have no fields of their own. All data (ID, name, battery, reactions, group) is in `RobotTeacher`; the subclasses differ only in behaviour (methods).
+With TPT or TPC there would be seven extra tables that are empty or repeat the same columns. TPH is simpler and loads without JOINs.
+ 
+The discriminator values (`Math`, `Art`, ...) are taken from `WorldFactory`, so the list of robot types exists in one place.
+ 
+### Domain rules
+ 
+Rules are kept in the domain (Core), and the ViewModel only asks the domain:
+ 
+| Rule | Protected by | ViewModel uses |
+|---|---|---|
+| A group name is 1-50 characters long | `GroupName` constructor; a robot changes its group only through `ChangeGroup(GroupName)` | `GroupName.IsValid(...)` |
+| A robot name is not empty and not only digits | `RobotTeacher` constructor | `RobotTeacher.IsValidName(...)` |
+| Battery is 0-100; Crazy Action needs at least 20% | `RobotTeacher` and robot methods | nothing (only shows the result) |
+ 
+Before Vol.5 the "only digits" rule was written in the ViewModel (`CanExecute` of Add), and the group could be set directly (`robot.Group = ...`).
+ 
+### Entity, value object, aggregate
+ 
+- **Entity:** `RobotTeacher`. It has its own identity (`Id`). A robot stays the same robot even when its name, battery or group changes.
+- **Value object:** `GroupName`. It has no ID and is defined only by its value: two `GroupName("Morning")` are equal. It checks its own rule and cannot be created with an invalid value. EF Core stores it as a text column (`HasConversion`).
+- **Aggregate:** a department, i.e. one `Repository<T>` with its robots (for example the Math department). The rules "new robot is greeted", "removed robot is unsubscribed" and "neighbours react to Crazy Action" work only inside one department. Robots are added and removed only through the repository, so these rules cannot be skipped.
+### SOLID refactoring: before and after
+ 
+**Single Responsibility Principle.** Before, `MainViewModel` also built the world: it knew all robot types and created their repositories.
+ 
+Before (`MainViewModel` constructor):
+ 
+```csharp
+Repositories = new List<IRepositoryEntry>
+{
+    new RepositoryEntry<MathTeacherBot>("Math", n => new MathTeacherBot(n)),
+    new RepositoryEntry<LanguageTeacherBot>("Language", n => new LanguageTeacherBot(n)),
+    // ... all seven types
+};
+```
+ 
+After: the list of robot types is in one class, `WorldFactory`. The ViewModel only calls it:
+ 
+```csharp
+ResetWorld();   // uses WorldFactory.CreateEmpty()
+```
+ 
+The same list is used by the ViewModel, the file and database loading (`WorldMapper`) and the EF Core inheritance mapping.
+To add a new robot type, only `WorldFactory` needs to be changed.
+ 
+**Dependency Inversion Principle.** The ViewModel depends on the interface `IWorldStorage`, not on JSON, XML, ADO.NET or EF Core classes. The implementation is chosen in `App.xaml.cs`.
+ 
+### ViewModel
+ 
+`MainViewModel` contains no SQL, no EF Core settings and no copies of domain rules.
+SQL is in `SqlWorldStorage`, EF Core settings are in `RobotTeacherConfiguration` and `App.xaml.cs`, and the rules are in `RobotTeacher` and `GroupName`.
+ 
 ## Vol.4: Saving and loading the world
  
 ### What is saved
@@ -79,14 +162,16 @@ All storages use the same interface `IWorldStorage` (`SaveAsync`, `LoadAsync`).
 | `JsonWorldStorage` | `.json` file |
 | `XmlWorldStorage` | `.xml` file |
 | `FileWorldStorage` | chooses JSON or XML by the file extension |
-| `SqlWorldStorage` | LocalDB database (ADO.NET) |
+| `SqlWorldStorage` | LocalDB database `AIAcademyDb` (ADO.NET) |
+| `EfWorldStorage` | LocalDB database `AIAcademyEfDb` (EF Core, Vol.5) |
  
-The application works in one of two modes. The mode is selected in `App.xaml.cs` (see *Dependency injection*):
+The storage is selected in `App.xaml.cs` (see *Dependency injection*):
  
-| Mode | `UseDatabase` | Save / Load |
-|---|---|---|
-| Files | `false` | A dialog opens and the user chooses a `.json` or `.xml` file (for example on the Desktop). |
-| Database | `true` | No dialog. The world is saved to and loaded from the LocalDB database `AIAcademyDb`. |
+| `StorageKind` | Save / Load |
+|---|---|
+| `Files` | A dialog opens and the user chooses a `.json` or `.xml` file (for example on the Desktop). |
+| `AdoNet` | No dialog. The world is saved to and loaded from `AIAcademyDb` with ADO.NET. |
+| `EfCore` | No dialog. The world is saved to and loaded from `AIAcademyEfDb` with EF Core. |
  
 The file dialog is shown by `FileDialogService`, not by the ViewModel.
  
@@ -103,7 +188,7 @@ SQL commands use parameters. Saving is done in one transaction: if something fai
 The storage is selected at startup in `App.xaml.cs`:
  
 ```csharp
-private static readonly bool UseDatabase = true;   // true = LocalDB, false = JSON/XML
+private static readonly StorageKind Storage = StorageKind.EfCore;   // Files, AdoNet or EfCore
 ```
  
 `MainViewModel` gets `IWorldStorage` through its constructor and does not know which storage is used.
@@ -173,9 +258,11 @@ Example (Workload = 1 000 000 000):
  
 1. Open `AIAcademy.sln` in Visual Studio.
 2. Set `AIAcademy.WPF` as the startup project and press F5.
-NuGet packages are restored automatically: `Microsoft.Data.SqlClient` (Core) and `Microsoft.Extensions.DependencyInjection` (WPF).
+NuGet packages are restored automatically: `Microsoft.Data.SqlClient`, `Microsoft.EntityFrameworkCore.SqlServer`, `.Design`, `.Tools` (Core) and `Microsoft.Extensions.DependencyInjection` (WPF).
  
-### LocalDB setup
+The storage is selected in `App.xaml.cs`: `StorageKind.Files`, `StorageKind.AdoNet` or `StorageKind.EfCore`.
+ 
+### LocalDB setup (ADO.NET)
  
 1. Install LocalDB: Visual Studio Installer → Modify → Individual components → **SQL Server Express LocalDB** (and **SQL Server Data Tools**).
    Check in the command prompt: `sqllocaldb info` shows `MSSQLLocalDB`.
@@ -183,7 +270,20 @@ NuGet packages are restored automatically: `Microsoft.Data.SqlClient` (Core) and
 3. Right-click `AIAcademyDb` → **New Query**, paste `AIAcademy.Core/Database/CreateTables.sql` and run it.
 4. The connection string is in `App.xaml.cs`:
    `Server=(localdb)\MSSQLLocalDB;Database=AIAcademyDb;Trusted_Connection=True;TrustServerCertificate=True;`
-5. Set `UseDatabase = true` in `App.xaml.cs`.
+5. Set `StorageKind.AdoNet` in `App.xaml.cs`.
+### EF Core database setup
+ 
+1. LocalDB must be installed (step 1 above).
+2. Open **Tools → NuGet Package Manager → Package Manager Console** and choose `AIAcademy.Core` as the default project.
+3. Run:
+   `Update-Database -Project AIAcademy.Core -StartupProject AIAcademy.Core`
+   EF Core creates the database `AIAcademyEfDb` and the table `Robots` from the migrations. No SQL script is needed.
+4. The connection string is in `AcademyDbContextFactory.DefaultConnectionString`:
+   `Server=(localdb)\MSSQLLocalDB;Database=AIAcademyEfDb;Trusted_Connection=True;TrustServerCertificate=True;`
+5. Set `StorageKind.EfCore` in `App.xaml.cs`.
+If the model changes, create a new migration and update the database:
+`Add-Migration <Name> -Project AIAcademy.Core -StartupProject AIAcademy.Core -OutputDir Persistence/EfCore/Migrations`
+ 
 ### Vol.3 demo
  
 1. In the **Vol.3 Processing** block choose robots (checkboxes) and enter **Workload** (for example `1000000000`).
@@ -199,7 +299,14 @@ Note: do not use Teach, Crazy Action or Recharge between the two runs if you wan
 2. Restart the application and load each file: the same IDs, types, fields and groups are restored.
 3. Use Crazy Action in the loaded world: the reactions work.
 4. Load a broken file: an error is shown and the current world stays unchanged.
-5. Set `UseDatabase = true`, save to LocalDB, restart and load: the same state is restored.
+5. Set `StorageKind.AdoNet`, save to LocalDB, restart and load: the same state is restored.
+### Vol.5 demo
+ 
+1. Set `StorageKind.EfCore` in `App.xaml.cs` and start the application: `Storage: EfWorldStorage` is shown.
+2. Add a robot, use Crazy Action, change a group, press **Save**.
+3. Restart and press **Load**: the same IDs, types, fields and groups are restored, and Crazy Action reactions work.
+4. SQL Server Object Explorer → `AIAcademyEfDb` → `dbo.Robots` → **View Data**: one table, the `Type` column shows the class of each robot (TPH).
+5. Domain rules: a name of only digits (`123`) or a group of only spaces cannot be entered (the buttons are disabled by rules from the domain).
 ## World rules from Vol.2
  
 ### Events and reactions (Core)
@@ -222,12 +329,11 @@ All of this logic lives in `Repository<T>` and the models, not in the WPF code-b
 - **View:** `MainWindow.xaml` uses bindings and commands only. The code-behind contains no business logic.
 ### Validation Rules
  
-- Robot names cannot be empty.
-- Robot names cannot consist only of digits.
+- Robot names cannot be empty or consist only of digits (`RobotTeacher.IsValidName`).
 - Add, Delete, Teach and Crazy Action are disabled when there is no valid input or selection.
 - Sequential and Parallel are disabled while a calculation is running; Cancel is enabled only while it is running.
 - Workload must be greater than 0, and at least one robot must be selected.
-- Change group is enabled only when a robot is selected and a group name is entered.
+- A group name must be 1-50 characters long (`GroupName`). Change group is enabled only when a robot is selected and the name is valid.
 ### Crazy Actions
  
 - **MathTeacherBot:** solves 100 equations in one second and becomes confused by 2 + 2.
@@ -249,6 +355,7 @@ All of this logic lives in `Repository<T>` and the models, not in the WPF code-b
 Users can select a repository and a robot, add and delete robots, teach, create quizzes, recharge, use Crazy Action, search, sort, view the summary and read the activity log.
 In Vol.3 users can also choose robots and workload, run heavy calculations sequentially or in parallel, cancel them and read the report.
 In Vol.4 users can change a robot's group, create a new starting world, and save and load the world to JSON, XML or a LocalDB database.
+In Vol.5 the world can also be saved and loaded with EF Core.
  
 ## Tested Use Cases
  
@@ -274,6 +381,10 @@ In Vol.4 users can change a robot's group, create a new starting world, and save
 20. A broken or wrong file shows an error; the current world stays unchanged.
 21. Save and load with LocalDB restores the same state.
 22. New creates the starting world; Load brings the saved world back.
+23. EF Core: save, restart and load restore the same IDs, types, fields and groups.
+24. EF Core: the `Robots` table contains all robot types with the `Type` discriminator (TPH).
+25. Switching `StorageKind` changes between files, ADO.NET and EF Core without changes in the ViewModel.
+26. A robot name of only digits and an empty group name are rejected by the domain rules.
 ## Team work (Vol.2)
  
 A second student (arinashishkova) added three new robot types in a separate branch

@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Linq;
 using AIAcademy.Core.Events;
+using AIAcademy.Core.ValueObjects;
 
 namespace AIAcademy.Core.Base
 {
@@ -32,15 +34,17 @@ namespace AIAcademy.Core.Base
 
         public RobotTeacher(string name)
         {
-            if (string.IsNullOrWhiteSpace(name))
+            if (!IsValidName(name))
             {
-                throw new ArgumentException("Name cannot be empty.");
+                throw new ArgumentException("Name cannot be empty or contain only digits.");
             }
 
             Name = name;
             BatteryLevel = 100;
         }
-
+        // Domain rule: a robot name cannot be empty or consist only of digits.
+        public static bool IsValidName(string? name) =>
+            !string.IsNullOrWhiteSpace(name) && !name.Trim().All(char.IsDigit);
         public virtual string Teach()
         {
             if (BatteryLevel < 10)
@@ -98,11 +102,18 @@ namespace AIAcademy.Core.Base
 public Guid Id { get; private set; } = Guid.NewGuid();
 
         // Группа (класс/смена), которую можно менять
-        private string _group = "Default";
-        public string Group
+        private GroupName _group = GroupName.Default;
+        public GroupName Group
         {
             get => _group;
-            set => SetProperty(ref _group, string.IsNullOrWhiteSpace(value) ? "Default" : value.Trim());
+            private set => SetProperty(ref _group, value);   // changed only through ChangeGroup
+        }
+
+        // Domain method: the only way to move a robot to another group.
+        public void ChangeGroup(GroupName newGroup)
+        {
+            ArgumentNullException.ThrowIfNull(newGroup);
+            Group = newGroup;
         }
 
         // Вызывается только при загрузке: возвращает сохранённое состояние
@@ -118,7 +129,7 @@ public Guid Id { get; private set; } = Guid.NewGuid();
             Id = id;
             BatteryLevel = batteryLevel;
             ReactionCount = reactionCount;
-            Group = group;
+            Group = string.IsNullOrWhiteSpace(group) ? GroupName.Default : new GroupName(group);
         }
     }
 }

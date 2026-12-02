@@ -1,6 +1,7 @@
 ﻿using AIAcademy.Core.Base;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using AIAcademy.Core.ValueObjects;
 
 namespace AIAcademy.Core.Persistence.EfCore
 {
@@ -21,7 +22,11 @@ namespace AIAcademy.Core.Persistence.EfCore
             builder.Property(r => r.Name).HasMaxLength(100).IsRequired();
             builder.Property(r => r.BatteryLevel);
             builder.Property(r => r.ReactionCount);
-            builder.Property(r => r.Group).HasMaxLength(50).IsRequired();
+            // Value object stored as a plain text column
+            builder.Property(r => r.Group)
+                .HasConversion(g => g.Value, v => new GroupName(v))
+                .HasMaxLength(GroupName.MaxLength)
+                .IsRequired();
 
             // TPH discriminator: the "Type" column tells EF which class to create for each row.
             // Values are taken from WorldFactory, so the type list exists only in one place.

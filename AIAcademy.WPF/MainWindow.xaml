@@ -1,6 +1,7 @@
 ﻿<Window x:Class="AIAcademy.WPF.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vo="clr-namespace:AIAcademy.Core.ValueObjects;assembly=AIAcademy.Core"
         Title="AI Academy"
         Height="900"
         Width="1200"
@@ -245,7 +246,7 @@
                             <TextBlock Text="New group:" Style="{StaticResource FieldLabel}"
                                        VerticalAlignment="Center" Margin="0,0,8,0"/>
                             <TextBox Text="{Binding NewGroupName, UpdateSourceTrigger=PropertyChanged}"
-                                     Width="160" Height="32" MaxLength="50" Margin="0,0,8,0"/>
+                                     Width="160" Height="32" MaxLength="{x:Static vo:GroupName.MaxLength}" Margin="0,0,8,0"/>
                             <Button Content="Change group" Command="{Binding ChangeGroupCommand}" Width="130"/>
                         </StackPanel>
                     </StackPanel>

@@ -23,7 +23,7 @@ namespace AIAcademy.Core.Persistence
                     Name = r.Name,
                     BatteryLevel = r.BatteryLevel,
                     ReactionCount = r.ReactionCount,
-                    Group = r.Group
+                    Group = r.Group.Value
                 }))
                 .ToList()
         };

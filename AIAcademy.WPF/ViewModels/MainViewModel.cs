@@ -16,6 +16,7 @@ using System.Threading.Tasks;
 using System.Windows.Input;
 using AIAcademy.Core.Persistence;
 using AIAcademy.WPF.Services;
+using AIAcademy.Core.ValueObjects;
 
 namespace AIAcademy.WPF.ViewModels
 {
@@ -164,9 +165,7 @@ namespace AIAcademy.WPF.ViewModels
                         RefreshRobots();
                         RefreshRobotSelections();
                     },
-                    _ => SelectedRepository != null
-                         && !string.IsNullOrWhiteSpace(NewRobotName)
-                         && !NewRobotName.Trim().All(char.IsDigit));
+                    _ => SelectedRepository != null && RobotTeacher.IsValidName(NewRobotName));
 
                 RemoveCommand = new RelayCommand(
                     _ =>
@@ -247,12 +246,12 @@ namespace AIAcademy.WPF.ViewModels
     _ =>
     {
         var robot = SelectedRobot!;
-        string oldGroup = robot.Group;
-        robot.Group = NewGroupName;
+        var oldGroup = robot.Group;
+        robot.ChangeGroup(new GroupName(NewGroupName));
         AppendLog($"{robot.Name} moved from group {oldGroup} to {robot.Group}.");
         NewGroupName = "";
     },
-    _ => SelectedRobot != null && !string.IsNullOrWhiteSpace(NewGroupName));
+    _ => SelectedRobot != null && GroupName.IsValid(NewGroupName));
 
                 NewWorldCommand = new RelayCommand(
     _ =>
@@ -551,7 +550,7 @@ namespace AIAcademy.WPF.ViewModels
                 .Select(g => $"{g.Key}: {g.Count()} ({string.Join(", ", g.Select(r => r.Name))})");
 
             var byGroup = all
-                .GroupBy(robot => robot.Group)
+                .GroupBy(robot => robot.Group.Value)
                 .OrderBy(g => g.Key)
                 .Select(g => $"Group {g.Key}: {string.Join(", ", g.Select(r => r.Name))}");
 
