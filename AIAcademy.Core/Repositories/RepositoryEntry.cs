@@ -7,6 +7,7 @@ namespace AIAcademy.Core.Repositories
     public interface IRepositoryEntry
     {
         string Name { get; }                      // "Math", "Language"...
+        Type RobotType { get; }                   // concrete robot class stored in this repository
         IEnumerable<RobotTeacher> Robots { get; }
         event Action<string>? Logged;
         void Create(string robotName);
@@ -21,7 +22,9 @@ namespace AIAcademy.Core.Repositories
         private readonly Func<string, T> _factory;
 
         public string Name { get; }
+        public Type RobotType => typeof(T);
         public IEnumerable<RobotTeacher> Robots => _repo.GetAll();
+   
 
         public event Action<string>? Logged
         {
